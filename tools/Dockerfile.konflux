@@ -14,7 +14,6 @@ RUN dnf install -y \
     gcc gcc-c++ make diffutils \
     autoconf automake libtool pkg-config \
     cmake ninja-build \
-    libnl3-devel \
     python3 \
     pciutils-devel \
     && dnf clean all
@@ -34,15 +33,18 @@ RUN cp /tmp/nvml.h /usr/local/cuda/include/nvml.h && rm /tmp/nvml.h
 
 # --- Step 1: Build and install rdma-core from the pinned submodule ---
 # Provides: libibverbs.so, libefa.so (EFA), libmlx5.so (IB/RoCE), librdmacm.so
-# NOTE: Unlike Dockerfile.dev, we do NOT need -DENABLE_RESOLVE_NEIGH=0 here
-# because libnl3-devel is available from RH repos (installed above).
+# NOTE: -DENABLE_RESOLVE_NEIGH=0 disables the libnl3 dependency (not available
+# from public repos). Only affects internal neighbour resolution for RoCEv2 ARP
+# and the iWARP path (iwpmd) - the kernel handles neighbour resolution for the
+# RoCE/EFA cases our RDMA tests exercise. Matches Dockerfile.dev.
 COPY tools/rdma-core/ /tmp/rdma-core/
 RUN cd /tmp/rdma-core && \
     cmake -GNinja -B build \
       -DCMAKE_INSTALL_PREFIX=/usr \
       -DCMAKE_INSTALL_LIBDIR=lib64 \
       -DNO_MAN_PAGES=1 \
-      -DNO_PYVERBS=1 && \
+      -DNO_PYVERBS=1 \
+      -DENABLE_RESOLVE_NEIGH=0 && \
     ninja -C build -j$(nproc) && \
     ninja -C build install && \
     ldconfig
@@ -94,7 +96,7 @@ WORKDIR /root
 RUN dnf install -y \
     wget procps-ng jq bc iputils ethtool net-tools \
     numactl kmod systemd-udev libpcap python3 hostname \
-    iperf3 tcpdump pciutils libnl3 \
+    iperf3 tcpdump pciutils \
     && dnf clean all
 
 # Copy all shared libraries (rdma-core + libfabric)
