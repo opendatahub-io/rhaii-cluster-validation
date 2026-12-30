@@ -54,6 +54,22 @@ func TestParseIBWriteBW(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "MiB/sec with CUDA buffer lines after the result",
+			input: `
+#bytes     #iterations    BW peak[MiB/sec]    BW average[MiB/sec]   MsgRate[Mpps]
+ 1048576    276959           0.00               46146.29             0.046146
+---------------------------------------------------------------------------------------
+deallocating GPU buffer 0000784130800000
+destroying current CUDA Ctx
+`,
+			wantGbps: 0.046146e6 * 1048576 * 8 / 1e9, // message rate * size, ~387.1 Gbps
+		},
+		{
+			name:    "CUDA buffer line without a result",
+			input:   "deallocating GPU buffer 0000784130800000\n",
+			wantErr: true,
+		},
+		{
 			name: "with separator lines",
 			input: `
 ---------------------------------------------------------------------------------------

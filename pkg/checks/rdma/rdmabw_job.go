@@ -149,19 +149,18 @@ func (j *RDMABandwidthJob) ParseResult(logs string) (*jobrunner.JobResult, error
 
 // parseIBWriteBW extracts the average bandwidth in Gbps from ib_write_bw output.
 // The 4th column (index 3) is "BW average [MB/sec]", converted to Gbps.
+// Only result rows count: bytes, iterations, peak, average and message rate, all numeric.
+// Other lines, such as "deallocating GPU buffer 0000784130800000", are ignored.
 func parseIBWriteBW(output string) (float64, error) {
 	var lastBW float64
 	found := false
+	bytesPerUnit := 1e6 // MB/sec
 	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "-") {
+		if strings.Contains(line, "BW average[MiB/sec]") {
+			bytesPerUnit = 1 << 20
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
-			continue
-		}
-		if v, err := strconv.ParseFloat(fields[3], 64); err == nil {
+		if v, ok := parseResultRow(line); ok {
 			lastBW = v
 			found = true
 		}
@@ -169,6 +168,28 @@ func parseIBWriteBW(output string) (float64, error) {
 	if !found {
 		return 0, fmt.Errorf("no bandwidth value found in ib_write_bw output")
 	}
-	gbps := lastBW * 8 / 1000
-	return gbps, nil
+	return lastBW * bytesPerUnit * 8 / 1e9, nil
+}
+
+// parseResultRow returns the average bandwidth of an ib_write_bw result row.
+// It returns false for any other line.
+func parseResultRow(line string) (float64, bool) {
+	fields := strings.Fields(line)
+	if len(fields) < 5 {
+		return 0, false
+	}
+	for _, f := range fields[:2] {
+		if _, err := strconv.ParseUint(f, 10, 64); err != nil {
+			return 0, false
+		}
+	}
+	var values [3]float64
+	for i, f := range fields[2:5] {
+		v, err := strconv.ParseFloat(f, 64)
+		if err != nil {
+			return 0, false
+		}
+		values[i] = v
+	}
+	return values[1], true
 }
